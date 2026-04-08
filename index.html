@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>ガチャ</title>
+<style>
+body { margin:0; color:white; font-family:sans-serif; overflow:hidden; background:black; }
+#game, #rewardScreen { width:100vw; height:100vh; perspective:800px; position:relative; transition:background 1s ease; }
+.star { position:absolute; transition: transform 0.2s; z-index:10; }
+#rarityLabel { position:absolute; top:20px; left:50%; transform:translateX(-50%); font-size:48px; font-weight:bold; text-shadow:-2px -2px 0 #000,2px -2px 0 #000; }
+
+/* 背景 */
+.bg-rare { background: radial-gradient(circle at 30% 30%, #00ff88 0%, #001a0d 80%); }
+.bg-super { background: radial-gradient(circle at 30% 30%, #00ccff 0%, #001133 80%); }
+.bg-hyper { background: radial-gradient(circle at 30% 30%, #cc00ff 0%, #220033 80%); }
+.bg-ultra { background: radial-gradient(circle at 30% 30%, #ff3333 0%, #330000 80%); }
+.bg-legend { background: radial-gradient(circle at 30% 30%, #ffd700 0%, #664400 80%); }
+.bg-ultralegend { background: radial-gradient(circle at 30% 30%, #001f4d 0%, #000022 80%); }
+
+/* 報酬画面 */
+#rewardScreen { display:none; background:#3399ff; z-index:200; position:absolute; top:0; left:0; width:100%; height:100%; }
+.rewardPage { width:100%; height:100%; position:absolute; top:0; left:0; display:flex; justify-content:center; align-items:center; }
+
+/* アイテム */
+.rewardCoin {
+  width:320px;
+  height:320px;
+  background-size:contain;
+  background-repeat:no-repeat;
+  background-position:center;
+  position:absolute;
+  transform:scale(0);
+  transition: transform 0.3s ease-out;
+}
+
+/* 上文字 */
+.coinLabel {
+  position:absolute;
+  top:-50px;
+  width:100%;
+  text-align:center;
+  font-size:40px;
+  font-weight:bold;
+}
+
+/* 下文字 */
+.coinCount {
+  position:absolute;
+  bottom:-50px;
+  width:100%;
+  text-align:center;
+  font-size:36px;
+  font-weight:bold;
+  color:yellow;
+}
+
+/* キャラクター出現回数表示 */
+#charCounter {
+  position:absolute;
+  top:10px;
+  right:10px;
+  font-size:20px;
+  text-align:right;
+}
+</style>
+</head>
+<body>
+
+<div id="game" class="bg-rare">
+  <div id="rarityLabel">レア</div>
+</div>
+<div id="rewardScreen"></div>
+<div id="charCounter"></div>
+
+<script>
+const rarities = ["レア","スーパーレア","ハイパーレア","ウルトラレア","レジェンドレア","ウルトラレジェンドレア"];
+const starImages = ["star_rare.png","star_super.png","star_hyper.png","star_ultra.png","star_legend.png","star_ultralegend.png"];
+const rarityUpChance = [1.0,0.25,0.10,0.15,0.12,0];
+const rarityColors = ["#00ff88","#00ccff","#cc00ff","#ff3333","#ffd700","#001f4d"];
+let rarity = 0;
+let failCount = 0;
+let isAnimating = false;
+let stars = [];
+let currentCount = 1;
+let rewardIndex = 0;
+
+const game = document.getElementById("game");
+const rewardScreen = document.getElementById("rewardScreen");
+const charCounter = document.getElementById("charCounter");
+
+/* ⭐ キャラクター出現回数と上限 */
+const charCount = { super:0, hyper:0, ultra:0, legend:0, ultralegend:0 };
+const charMax = { super:8, hyper:10, ultra:38, legend:16, ultralegend:2 };
+
+/* ⭐ 星生成 */
+function createStars(count){
+  stars.forEach(s=>game.removeChild(s));
+  stars = [];
+  currentCount = count;
+  let size = [360,300,260,220][Math.min(count-1,3)];
+  let gap = [0,20,20,15][Math.min(count-1,3)];
+  const centerX = window.innerWidth/2;
+  const centerY = window.innerHeight/2;
+  const columns = Math.min(count,4);
+  const rows = Math.ceil(count/4);
+  const totalWidth = columns*size + (columns-1)*gap;
+  const totalHeight = rows*size + (rows-1)*gap;
+  for(let i=0;i<count;i++){
+    const img = document.createElement("img");
+    img.src = starImages[rarity];
+    img.className = "star";
+    img.style.width = size+"px";
+    const col = i%4, row = Math.floor(i/4);
+    let x = centerX - totalWidth/2 + col*(size+gap);
+    let y = centerY - totalHeight/2 + row*(size+gap);
+    if((count>=4)&&(col===0||col===columns-1)) y += size/2;
+    img.style.left = x+"px";
+    img.style.top = y+"px";
+    game.appendChild(img);
+    stars.push(img);
+  }
+}
+
+/* ⭐ 分裂 */
+function trySplit(){ 
+  if(currentCount===1){ if(Math.random()<0.4) createStars(2);} 
+  else if(currentCount===2){ if(Math.random()<0.25) createStars(4);} 
+  else if(currentCount===4){ if(Math.random()<0.1) createStars(8);} 
+}
+
+/* ⭐ 回転 */
+function rotateStar(){
+  stars.forEach(star=>{
+    star.style.transition = "none";
+    star.style.transform = `rotateY(0deg)`;
+    star.offsetHeight;
+    star.style.transition = "transform 0.2s cubic-bezier(.2,.8,.2,1)";
+    star.style.transform = `rotateY(360deg)`;
+  });
+}
+
+/* ⭐ 更新 */
+function updateStar(){
+  stars.forEach(star=>star.src = starImages[rarity]);
+  document.getElementById("rarityLabel").textContent = rarities[rarity];
+  const bg = ["bg-rare","bg-super","bg-hyper","bg-ultra","bg-legend","bg-ultralegend"];
+  game.className = "";
+  game.classList.add(bg[rarity]);
+  if(rarity===0 && currentCount!==1) createStars(1);
+  updateCharCounter();
+}
+
+/* ⭐ キャラクターカウンター更新 */
+function updateCharCounter(){
+  charCounter.innerHTML = 
+    `スーパーレアキャラクター ${charCount.super}/${charMax.super}<br>`+
+    `ハイパーレアキャラクター ${charCount.hyper}/${charMax.hyper}<br>`+
+    `ウルトラレアキャラクター ${charCount.ultra}/${charMax.ultra}<br>`+
+    `レジェンドレアキャラクター ${charCount.legend}/${charMax.legend}<br>`+
+    `ウルトラレジェンドレアキャラクター ${charCount.ultralegend}/${charMax.ultralegend}`;
+}
+
+/* 💥 開封演出 */
+function playResetEffect(){
+  isAnimating = true;
+  const centerX = window.innerWidth/2;
+  const centerY = window.innerHeight/2;
+
+  const wrapper = document.createElement("div");
+  wrapper.style.position = "absolute";
+  wrapper.style.left = "0px";
+  wrapper.style.top = "0px";
+  wrapper.style.width = "100%";
+  wrapper.style.height = "100%";
+  wrapper.style.pointerEvents = "none";
+  wrapper.style.zIndex = "150";
+  game.appendChild(wrapper);
+
+  const flashBg = document.createElement("div");
+  flashBg.style.position="absolute";
+  flashBg.style.left="0"; flashBg.style.top="0";
+  flashBg.style.width="100%"; flashBg.style.height="100%";
+  flashBg.style.background = rarityColors[rarity];
+  flashBg.style.opacity="1";
+  wrapper.appendChild(flashBg);
+  setTimeout(()=>{ flashBg.style.transition="opacity 0.4s"; flashBg.style.opacity="0"; },50);
+
+  for(let i=0;i<100;i++){
+    const line=document.createElement("div");
+    line.style.position="absolute";
+    line.style.width="3px";
+    line.style.height="30px";
+    line.style.background=rarityColors[rarity];
+    line.style.left=centerX+"px";
+    line.style.top=centerY+"px";
+    wrapper.appendChild(line);
+
+    const angle=Math.random()*360;
+    const scale=20+Math.random()*30;
+
+    setTimeout(()=>{ line.style.transition="0.8s"; line.style.transform=`rotate(${angle}deg) scaleY(${scale})`; line.style.opacity=0; },50);
+  }
+
+  for(let i=0;i<100;i++){
+    const p=document.createElement("div");
+    p.style.position="absolute";
+    p.style.width="5px";
+    p.style.height="5px";
+    p.style.background="white";
+    p.style.borderRadius="50%";
+    p.style.left=centerX+"px";
+    p.style.top=centerY+"px";
+    wrapper.appendChild(p);
+
+    const dx=(Math.random()-0.5)*400;
+    const dy=(Math.random()-0.5)*400;
+
+    setTimeout(()=>{ p.style.transition="0.8s"; p.style.transform=`translate(${dx}px,${dy}px)`; p.style.opacity=0; },50);
+  }
+
+  setTimeout(()=>{
+    game.removeChild(wrapper);
+    showRewardScreens(currentCount);
+    rarity=0;
+    updateStar();
+    isAnimating=false;
+  },800);
+}
+
+/* 🎰 報酬画面 */
+function showRewardScreens(count){
+  rewardIndex=0;
+  rewardScreen.innerHTML="";
+  rewardScreen.style.display="block";
+
+  for(let i=0;i<count;i++){
+    const page=document.createElement("div");
+    page.className="rewardPage";
+    page.style.display=(i===0)?"flex":"none";
+    rewardScreen.appendChild(page);
+
+    // ★ 報酬タイプ決定（キャラ制御）
+    const r=Math.random();
+    let type = "coin"; // default
+    let charType = null;
+
+    // レア度別確率
+    const rarityProb = {
+      "スーパーレア": {coin:0.5, power:0.2, char:0.3, charName:"super", color:"#00ccff"},
+      "ハイパーレア": {coin:0.5, power:0.2, char:[{name:"super",prob:0.2},{name:"hyper",prob:0.1}], color:"#cc00ff"},
+      "ウルトラレア": {coin:0.5, power:0.2, char:[{name:"super",prob:0.1},{name:"hyper",prob:0.1},{name:"ultra",prob:0.1}], color:"#ff3333"},
+      "レジェンドレア": {coin:0.5, power:0.2, char:[{name:"super",prob:0.05},{name:"hyper",prob:0.05},{name:"ultra",prob:0.18},{name:"legend",prob:0.02}], color:"#ffd700"},
+      "ウルトラレジェンドレア": {coin:0.2, power:0.2, char:[{name:"super",prob:0.01},{name:"hyper",prob:0.01},{name:"ultra",prob:0.08},{name:"legend",prob:0.3},{name:"ultralegend",prob:0.2}], color:"#001f4d"}
+    };
+
+    const rp = rarityProb[rarities[rarity]];
+
+    const rand = Math.random();
+    if(rand < rp.coin) type="coin";
+    else if(rand < rp.coin + rp.power) type="power";
+    else {
+      // キャラ判定
+      if(Array.isArray(rp.char)){
+        let acc = rp.coin+rp.power;
+        for(let c of rp.char){
+          if(charCount[c.name]>=charMax[c.name]) continue; // 出ない場合はスキップ
+          acc += c.prob;
+          if(rand < acc){
+            type="char";
+            charType=c.name;
+            break;
+          }
+        }
+        if(type!=="char") type="power"; // 残りはパワポに
+      } else {
+        if(charCount[rp.charName]<charMax[rp.charName]){
+          type="char";
+          charType=rp.charName;
+        } else type="power";
+      }
+    }
+
+    if(type==="char"){
+      charCount[charType]++;
+      page.style.background = rarityProb[rarities[rarity]].color; // 背景色
+      updateCharCounter();
+    } else {
+      page.style.background = "#3399ff"; // 青
+    }
+
+    // ★ アイテム生成
+    let itemCount = (type==="coin") ? 10 : (type==="power") ? 5 : 1;
+    for(let j=0;j<itemCount;j++){
+      const item=document.createElement("div");
+      item.className="rewardCoin";
+      item.style.backgroundImage = (type==="coin") ? "url('coin_stack.png')" :
+                                   (type==="power") ? "url('allmighty_powerpoint.png')" :
+                                   "url('char.png')"; // キャラクター用
+      item.style.left=(window.innerWidth/2-160)+"px";
+      item.style.top=(window.innerHeight/2-160)+"px";
+      page.appendChild(item);
+
+      setTimeout(()=>{ item.style.transform="scale(1)"; },10);
+
+      const label=document.createElement("div");
+      label.className="coinLabel";
+      label.textContent = (type==="coin")?"コイン":(type==="power")?"オールマイティーパワーポイント":charType+"キャラクター";
+      item.appendChild(label);
+
+      if(type==="coin" || type==="power"){
+        const counts={ "スーパーレア":"×100","ハイパーレア":"×300","ウルトラレア":"×500","レジェンドレア":"×1000" };
+        if(counts[rarities[rarity]]){
+          const c=document.createElement("div");
+          c.className="coinCount";
+          c.textContent=counts[rarities[rarity]];
+          item.appendChild(c);
+        }
+      }
+    }
+  }
+
+  rewardScreen.onclick = () => {
+    const pages = rewardScreen.querySelectorAll(".rewardPage");
+    pages[rewardIndex].style.display = "none";
+    rewardIndex++;
+    if(rewardIndex < pages.length) {
+      const nextPage = pages[rewardIndex];
+      nextPage.style.display = "flex";
+      const items = nextPage.querySelectorAll(".rewardCoin");
+      items.forEach(item => {
+        item.style.transition = "none";
+        item.style.transform = "scale(0)";
+        setTimeout(()=>{
+          item.style.transition = "transform 0.3s ease-out";
+          item.style.transform = "scale(1)";
+        }, 10);
+      });
+    } else rewardScreen.style.display = "none";
+  }
+}
+
+/* ⭐ 進化 */
+function tryUpgrade(){
+  if(isAnimating) return;
+  if(rarity<5){
+    if(Math.random()<rarityUpChance[rarity]){
+      rarity++;
+      failCount=0;
+      updateStar();
+    }else{
+      failCount++;
+      if(failCount>=3){
+        playResetEffect();
+        failCount=0;
+      }
+    }
+  }
+}
+
+/* 🎮 クリックイベント */
+game.addEventListener("click", ()=>{
+  if(isAnimating) return;
+  trySplit();
+  rotateStar();
+  tryUpgrade();
+});
+
+createStars(1); // 初期星生成
+updateCharCounter(); // 初期カウンター
+</script>
+</body>
+</html>
